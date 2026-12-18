@@ -1,0 +1,5 @@
+{
+  "gate": "python3 -m unittest -q test_faceoff && bash -n pre_req_install.sh && git diff --check",
+  "gateWeight": "light",
+  "merge": "rebase"
+}
