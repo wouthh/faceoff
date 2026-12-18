@@ -4,7 +4,7 @@ The script will attempt to sort images by face and create a sub-directory with t
 The original images will be copied to the new sub-directory to make sure data is not lost.
 The script now uses multiprocessing to try to live up the the "quick" part.
 
-Make sure to run the pre_req_install.sh before running the script.
+Make sure to run the pre_req_install.sh before running the script. It builds dlib with CUDA, so the CNN face detector runs on an NVIDIA GPU (about 100 times faster than on the CPU, with far less RAM).
 
 ## Usage
 python3 faceoff.py source/directory/ target/directory/ [--recursive] [--ignore] [--alone]

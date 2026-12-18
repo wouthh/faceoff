@@ -1,6 +1,9 @@
 #!/usr/bin/python3
 
 import argparse
+import warnings
+# face_recognition_models still imports pkg_resources; the deprecation is not ours to fix
+warnings.filterwarnings('ignore', 'pkg_resources is deprecated', UserWarning)
 import face_recognition as fr
 import os
 import shutil
@@ -9,6 +12,7 @@ import signal
 import sys
 import time
 import concurrent.futures
+import multiprocessing
 
 
 class FaceOff:
@@ -71,9 +75,9 @@ class FaceOff:
             return file, face_encodings
 
         except Exception as err:
-            print('ERROR: %s' % err)
-            with open('/home/wout/.latest_faceoff_error.pkl', 'wb') as output_file:
-                pickle.dump(err, output_file, pickle.HIGHEST_PROTOCOL)
+            print('ERROR: %s: %s' % (file, err), file=sys.stderr)
+            # Not marked processed, so the next run retries it
+            return file, None
 
     def run(self, _options):
         if _options.recursive:
@@ -88,11 +92,16 @@ class FaceOff:
                 if file.endswith(self.image_file_types) and path[len(self.substractPath):] not in self.processed_files:
                     self.image_files.append(path)
 
-        with concurrent.futures.ProcessPoolExecutor(max_workers=4) as executor:
+        # 2 workers: on the GPU (CUDA dlib) more are no faster and each takes ~2 GB of RAM and VRAM;
+        # on the CPU each can take ~7 GB of RAM on a 12 MP photo.
+        # Spawned, not forked: a CUDA context does not survive a fork.
+        with concurrent.futures.ProcessPoolExecutor(max_workers=2, mp_context=multiprocessing.get_context('spawn')) as executor:
             print('Running jobs...')
             results = executor.map(self.process_image, self.image_files)
 
             for file, face_encodings in results:
+                if face_encodings is None:
+                    continue
                 if len(face_encodings) == 0 and not self.ignore:
                     if not os.path.exists(os.path.join(self.target_directory, 'no_face_found')):
                         os.mkdir(os.path.join(self.target_directory, 'no_face_found'))
@@ -131,12 +140,16 @@ class FaceOff:
                 self.processed_files.append(path[len(self.substractPath):])
                 # Write asap pkl data files in case analysis gets aborted it can rerun
                 if not self.alone:
-                    with open('face_encodings.pkl', 'wb') as output_file:
-                        pickle.dump(self.processed_face_encodings, output_file, pickle.HIGHEST_PROTOCOL)
-                    with open('face_directories.pkl', 'wb') as output_file:
-                        pickle.dump(self.processed_face_directories, output_file, pickle.HIGHEST_PROTOCOL)
-                    with open('face_processed_files.pkl', 'wb') as output_file:
-                        pickle.dump(self.processed_files, output_file, pickle.HIGHEST_PROTOCOL)
+                    save_pkl('face_encodings.pkl', self.processed_face_encodings)
+                    save_pkl('face_directories.pkl', self.processed_face_directories)
+                    save_pkl('face_processed_files.pkl', self.processed_files)
+
+
+def save_pkl(name, data):
+    # Write then rename, so a run killed mid-write never leaves a truncated state file
+    with open(name + '.tmp', 'wb') as output_file:
+        pickle.dump(data, output_file, pickle.HIGHEST_PROTOCOL)
+    os.replace(name + '.tmp', name)
 
 
 def exit_gracefully(_signal, _frame):
