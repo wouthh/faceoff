@@ -16,7 +16,7 @@ class FaceOff:
     # Only jpg, else I get too many garbage images
     image_file_types = ('.jpg', '.jpeg')
     image_files = []
-    substractPath = '/mnt/8ac50e64-6998-4105-ab73-614e1ac8481c/Syncthing/Pixel XX/'
+    substractPath = '/home/wout/Syncthing/Pixel XX/'
 
     def __init__(self, _options):
         self.source_directory = os.path.abspath(_options.source)
@@ -88,7 +88,7 @@ class FaceOff:
                 if file.endswith(self.image_file_types) and path[len(self.substractPath):] not in self.processed_files:
                     self.image_files.append(path)
 
-        with concurrent.futures.ProcessPoolExecutor(max_workers=2) as executor:
+        with concurrent.futures.ProcessPoolExecutor(max_workers=4) as executor:
             print('Running jobs...')
             results = executor.map(self.process_image, self.image_files)
 
@@ -100,15 +100,25 @@ class FaceOff:
                 else:
                     for face_encoding in face_encodings:
                         matches = fr.compare_faces(self.processed_face_encodings, face_encoding)
-                        if True in matches:
+                        number_of_matches = matches.count(True)
+                        if number_of_matches > 0:
+                            # If there's exactly one match, use it directly
+                            if number_of_matches == 1:
+                                best_match_index = matches.index(True)
+                            else:
+                                # Calculate distances since there are multiple matches
+                                distances = fr.face_distance(self.processed_face_encodings, face_encoding)
+                                # Filter out the distances for matches, maintaining their indices
+                                matched_distances = [distances[i] for i in range(len(distances)) if matches[i]]
+                                matched_indices = [i for i in range(len(distances)) if matches[i]]
+                                # Find the index of the closest match (smallest distance)
+                                best_match_index = matched_indices[matched_distances.index(min(matched_distances))]
                             # Fixes in case face encoding matches multiple faces
-                            for match_index in range(len(matches)):
-                                if matches[match_index] == True:
-                                    face_id = self.processed_face_directories[match_index]
-                                    if not os.path.exists(os.path.join(self.target_directory, face_id)):
-                                        os.mkdir(os.path.join(self.target_directory, face_id))
-                                    # Fix copy file asap here or else it probably gets lost
-                                    shutil.copyfile(file, os.path.join(self.target_directory, face_id, os.path.basename(file)))
+                            face_id = self.processed_face_directories[best_match_index]
+                            if not os.path.exists(os.path.join(self.target_directory, face_id)):
+                                os.mkdir(os.path.join(self.target_directory, face_id))
+                            # Fix copy file asap here or else it probably gets lost
+                            shutil.copyfile(file, os.path.join(self.target_directory, face_id, os.path.basename(file)))
                         else:
                             face_id = 'face%d' % (len(self.processed_face_encodings) + 1)
                             if not os.path.exists(os.path.join(self.target_directory, face_id)):
